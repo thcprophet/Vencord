@@ -2,7 +2,7 @@ import { sendMessage } from "@utils/discord";
 import { ApplicationCommandInputType, ApplicationCommandOptionType, findOption, registerCommand, sendBotMessage, unregisterCommand } from "@api/Commands";
 import { definePluginSettings } from "@api/Settings";
 import definePlugin, { OptionType } from "@utils/types";
-import { ChannelStore, SelectedChannelStore, SelectedGuildStore, useState } from "@webpack/common";
+import { ChannelStore, MessageStore, RestAPI, SelectedChannelStore, SelectedGuildStore, useState, VoiceStateStore } from "@webpack/common";
 
 interface CommandRule {
     command: string;
@@ -43,6 +43,36 @@ function findRule(name: string, guildId?: string | null) {
     return rules.find(r => r.serverId && r.serverId === guildId) ?? rules.find(r => !r.serverId);
 }
 
+interface TrackedCommandMessage {
+    messageId: string;
+    intervalId?: ReturnType<typeof setInterval>;
+}
+
+// Latest message per command per text channel. In-memory only, cleared when the plugin stops.
+const activeMessages = new Map<string, TrackedCommandMessage>();
+const trackerKey = (commandName: string, channelId: string) => `${commandName}:${channelId}`;
+
+function stopTracking(record?: TrackedCommandMessage) {
+    if (record?.intervalId) {
+        clearInterval(record.intervalId);
+        record.intervalId = undefined;
+    }
+}
+
+function stopAllTracking() {
+    for (const record of activeMessages.values()) stopTracking(record);
+    activeMessages.clear();
+}
+
+const isVoice = (channel: any) => channel?.type === 2 || channel?.type === 13;
+
+function getVoiceCapacity(channelId: string, channel: any, addBrackets: boolean) {
+    const count = Object.keys(VoiceStateStore.getVoiceStatesForChannel(channelId) ?? {}).length;
+    const limit = channel.userLimit ?? channel.user_limit ?? 0;
+    const capacity = `${count}/${limit > 0 ? limit : "∞"}`;
+    return addBrackets ? `[${capacity}]` : capacity;
+}
+
 function makeCommand(name: string) {
     return {
         name,
@@ -53,34 +83,124 @@ function makeCommand(name: string) {
             { name: "channel", description: "Channel to link (default: the voice channel you're in)", type: ApplicationCommandOptionType.CHANNEL, required: false },
             { name: "text", description: "Extra text, available as {text} in the message", type: ApplicationCommandOptionType.STRING, required: false }
         ],
-        execute: (args: any, ctx: any) => {
-            const reply = (content: string) => sendBotMessage(ctx.channel.id, { content });
+        execute: async (args: any, ctx: any) => {
+            const reply = (content: string) => { sendBotMessage(ctx.channel.id, { content }); };
             const rule = findRule(name, ctx.guild?.id);
             if (!rule) return reply(`/${name} isn't set up for this server.`);
 
+            const setStatus = !!rule.setMessageAsChannelStatus;
+            const addBrackets = !!rule.addSquareBracketsToVcCapacity;
+            const deletePrevious = !!rule.deletePreviousCommand;
+            const updateVcCapacity = !!rule.updateVcCapacity;
+            const hasVcCapacity = /\{vcCapacity\}/.test(rule.message);
+
             const vars: Record<string, string> = {
                 text: findOption<string>(args, "text") ?? "",
-                link: "",
-                channel: "",
-                channel_name: "",
-                vcCapacity: ""
+                link: "", channel: "", channel_name: "", vcCapacity: ""
             };
 
-            if (/\{(link|channel|channel_name|vcCapacity)\}/.test(rule.message)) {
-                const channelId = findOption<string>(args, "channel") ?? SelectedChannelStore.getVoiceChannelId();
+            let channel: any = null;
+            let channelId: string | null = null;
+
+            if (setStatus || (updateVcCapacity && hasVcCapacity) || /\{(link|channel|channel_name|vcCapacity)\}/.test(rule.message)) {
+                channelId = findOption<string>(args, "channel") ?? SelectedChannelStore.getVoiceChannelId() ?? null;
                 if (!channelId) return reply("Join a voice channel first, or pick one with `channel:`.");
-                const channel = ChannelStore.getChannel(channelId);
+                channel = ChannelStore.getChannel(channelId);
                 if (!channel?.guild_id) return reply("Couldn't find that channel.");
                 if (ctx.guild && channel.guild_id !== ctx.guild.id) return reply("That channel is in a different server, so the link wouldn't work here.");
+
+                if (hasVcCapacity) {
+                    if (!isVoice(channel)) return reply("The selected channel isn't a voice channel.");
+                    vars.vcCapacity = getVoiceCapacity(channelId, channel, addBrackets);
+                }
 
                 vars.link = `https://discord.com/channels/${channel.guild_id}/${channel.id}`;
                 vars.channel = `<#${channel.id}>`;
                 vars.channel_name = channel.name;
             }
 
-            const content = rule.message.replace(/\{(link|channel|channel_name|text|vcCapacity)\}/g, (_, key) => vars[key] ?? "").trim();
+            // Channel status uses the message with every placeholder stripped.
+            if (setStatus) {
+                if (!isVoice(channel)) return reply("The selected channel isn't a voice channel.");
+                const statusText = rule.message.replace(/\{[^{}]*\}/g, "").replace(/\s+/g, " ").trim().slice(0, 500);
+                if (!statusText) return reply("There is no text available to use as the voice channel status.");
+                try {
+                    await RestAPI.put({ url: `/channels/${channelId}/voice-status`, body: { status: statusText } });
+                } catch (err) {
+                    console.error("[userCommands] Failed to update voice channel status:", err);
+                    return reply("Couldn't update the voice channel status. Check your permissions and try again.");
+                }
+            }
+
+            const renderContent = (capacity: string) =>
+                rule.message
+                    .replace(/\{(link|channel|channel_name|text|vcCapacity)\}/g, (_, key) => key === "vcCapacity" ? capacity : vars[key] ?? "")
+                    .trim();
+
+            const content = renderContent(vars.vcCapacity);
             if (!content) return reply("The message for this command is empty.");
-            sendMessage(ctx.channel.id, { content }, false);
+
+            // Send first so a failure leaves the previous message and its updater untouched.
+            let sentMessage: any;
+            try {
+                sentMessage = await sendMessage(ctx.channel.id, { content }, false);
+            } catch (err) {
+                console.error(`[userCommands] Failed to send /${name}:`, err);
+                return reply(`Couldn't send the message for /${name}.`);
+            }
+
+            const key = trackerKey(name, ctx.channel.id);
+            const previous = activeMessages.get(key);
+            if (previous) {
+                stopTracking(previous);
+                if (deletePrevious) {
+                    try {
+                        await RestAPI.del({ url: `/channels/${ctx.channel.id}/messages/${previous.messageId}` });
+                    } catch (err) {
+                        console.error(`[userCommands] Failed to delete the previous /${name} message:`, err);
+                        reply(`Couldn't delete the previous message for /${name}. The new message was still sent.`);
+                    }
+                }
+            }
+
+            const sentMessageId = sentMessage?.id ?? sentMessage?.message?.id ?? MessageStore.getLastMessage(ctx.channel.id)?.id;
+            if (!sentMessageId) {
+                console.error(`[userCommands] Couldn't obtain the message ID for /${name}.`);
+                return;
+            }
+
+            const record: TrackedCommandMessage = { messageId: sentMessageId };
+            activeMessages.set(key, record);
+
+            if (updateVcCapacity && hasVcCapacity && channelId) {
+                const vcId = channelId;
+                let lastCapacity = vars.vcCapacity;
+                let isUpdating = false;
+
+                record.intervalId = setInterval(async () => {
+                    if (activeMessages.get(key) !== record) return stopTracking(record);
+                    if (isUpdating) return;
+                    isUpdating = true;
+                    try {
+                        const current = ChannelStore.getChannel(vcId);
+                        if (!isVoice(current)) return stopTracking(record);
+
+                        const newCapacity = getVoiceCapacity(vcId, current, addBrackets);
+                        if (newCapacity === lastCapacity) return;
+
+                        await RestAPI.patch({
+                            url: `/channels/${ctx.channel.id}/messages/${sentMessageId}`,
+                            body: { content: renderContent(newCapacity) }
+                        });
+                        lastCapacity = newCapacity;
+                    } catch (err) {
+                        console.error(`[userCommands] Failed to update VC capacity for /${name}:`, err);
+                        stopTracking(record);
+                    } finally {
+                        isUpdating = false;
+                    }
+                }, 10_000);
+            }
         }
     };
 }
@@ -211,5 +331,5 @@ export default definePlugin({
     authors: [{ name: "thcProphet", id: 828010614349365288n }],
     settings,
     start() { syncCommands(); },
-    stop() { unregisterAll(); }
+    stop() { unregisterAll(); stopAllTracking(); }
 });
