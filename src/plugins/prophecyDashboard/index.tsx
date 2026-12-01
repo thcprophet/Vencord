@@ -186,7 +186,7 @@ function ControlCenterModal(props: any) {
                     fontWeight: 700,
                     color: "var(--header-primary)"
                 }}>
-                    the Prophecy Dashboard
+                    Prophecy Dashboard
                 </div>
 
                 <div style={{
@@ -279,13 +279,13 @@ function ControlCenterIcon({ height = 20, width = 20 }: { height?: number; width
 
 const ControlCenterButton: ChatBarButtonFactory = ({ isMainChat }) => {
     if (!isMainChat) return null;
-    return <ChatBarButton tooltip="Open Prophet Control Center" onClick={() => openModal(props => <ControlCenterModal {...props} />)} buttonProps={{ "aria-haspopup": "dialog" }}>
+    return <ChatBarButton tooltip="Open Prophecy Dashboard" onClick={() => openModal(props => <ControlCenterModal {...props} />)} buttonProps={{ "aria-haspopup": "dialog" }}>
         <ControlCenterIcon />
     </ChatBarButton>;
 };
 
 export default definePlugin({
-    name: "ProphetControlCenter",
+    name: "Prophecy Dashboard",
     description: "A unified in-Discord control panel for AutoVcKick, AutoJoinVc and userCommands",
     authors: [{ name: "thcProphet", id: 828010614349365288n }],
     chatBarButton: { icon: ControlCenterIcon, render: ControlCenterButton }
