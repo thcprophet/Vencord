@@ -2,7 +2,7 @@ import { sendMessage } from "@utils/discord";
 import { ApplicationCommandInputType, ApplicationCommandOptionType, findOption, registerCommand, sendBotMessage, unregisterCommand } from "@api/Commands";
 import { definePluginSettings } from "@api/Settings";
 import definePlugin, { OptionType } from "@utils/types";
-import { ChannelStore, MessageStore, RestAPI, SelectedChannelStore, SelectedGuildStore, useState, VoiceStateStore } from "@webpack/common";
+import { ChannelStore, MessageStore, RestAPI, SelectedChannelStore, SelectedGuildStore, UserStore, useState, VoiceStateStore } from "@webpack/common";
 
 interface CommandRule {
     command: string;
@@ -71,6 +71,21 @@ function getVoiceCapacity(channelId: string, channel: any, addBrackets: boolean)
     const limit = channel.userLimit ?? channel.user_limit ?? 0;
     const capacity = `${count}/${limit > 0 ? limit : "∞"}`;
     return addBrackets ? `[${capacity}]` : capacity;
+}
+
+// MessageActions.sendMessage resolves to the HTTP response, so the real message is in `body`.
+// The fallback only accepts one of our own messages that has already been delivered; the
+// last message in the store can be a local "sending" placeholder whose id doesn't exist on Discord.
+function resolveSentMessageId(sent: any, channelId: string, content: string): string | undefined {
+    const direct = sent?.body?.id ?? sent?.id ?? sent?.message?.id;
+    if (direct) return direct;
+
+    const me = UserStore.getCurrentUser()?.id;
+    const messages: any[] = MessageStore.getMessages(channelId)?.toArray?.() ?? [];
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const m = messages[i];
+        if (m.author?.id === me && m.state !== "SENDING" && m.state !== "SEND_FAILED" && m.content === content) return m.id;
+    }
 }
 
 function makeCommand(name: string) {
@@ -156,14 +171,14 @@ function makeCommand(name: string) {
                 if (deletePrevious) {
                     try {
                         await RestAPI.del({ url: `/channels/${ctx.channel.id}/messages/${previous.messageId}` });
-                    } catch (err) {
+                    } catch (err: any) {
                         console.error(`[userCommands] Failed to delete the previous /${name} message:`, err);
-                        reply(`Couldn't delete the previous message for /${name}. The new message was still sent.`);
+                        reply(`Couldn't delete the previous message for /${name} (${err?.status ?? err?.message ?? "unknown error"}). The new message was still sent.`);
                     }
                 }
             }
 
-            const sentMessageId = sentMessage?.id ?? sentMessage?.message?.id ?? MessageStore.getLastMessage(ctx.channel.id)?.id;
+            const sentMessageId = resolveSentMessageId(sentMessage, ctx.channel.id, content);
             if (!sentMessageId) {
                 console.error(`[userCommands] Couldn't obtain the message ID for /${name}.`);
                 return;
