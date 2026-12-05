@@ -1,12 +1,13 @@
 import { BlockedUsers } from "../autoVcKick/BlockedUsers";
-import { SelectedGuildStore } from "@webpack/common";
 import { RestAPI, useState, GuildMemberStore, SelectedGuildStore, UserStore, useEffect, ScrollerThin } from "@webpack/common";
 import { ChatBarButton, ChatBarButtonFactory } from "@api/ChatButtons";
+import { isPluginEnabled } from "@api/PluginManager";
 import { ModalCloseButton, ModalRoot, openModal } from "@utils/modal";
 import definePlugin from "@utils/types";
 
 import { settings as autoKickSettings } from "../autoVcKick";
 import { settings as autoJoinSettings, getWatchedChannelId, stopWatching } from "../autoJoinVc";
+import { RatingsPanel, settings as ratingSettings } from "../playerRating";
 import { RulesEditor, settings as commandSettings } from "../userCommands";
 
 const buttonStyle = {
@@ -126,13 +127,29 @@ function CommandsSection() {
     </div>;
 }
 
+function PlayerRatingSection() {
+    const { showInContextMenu } = ratingSettings.use(["showInContextMenu"]);
+    return <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={cardStyle}>
+            <div style={titleStyle}>PlayerRating</div>
+            <div style={descriptionStyle}>Rate other players' skill and behaviour. Ratings are saved by the PlayerRating plugin and shared with this tab.</div>
+            {!isPluginEnabled("PlayerRating") && <div style={{ ...descriptionStyle, color: "var(--status-warning, #f0b232)" }}>
+                The PlayerRating plugin is turned off, so the right-click menu entry is unavailable. Your saved ratings are still shown below.
+            </div>}
+            <DiscordSwitch label="Show “Rate player” when right-clicking a user" checked={showInContextMenu} onChange={value => ratingSettings.store.showInContextMenu = value} />
+        </div>
+        <RatingsPanel />
+    </div>;
+}
+
 const Root = ModalRoot as any;
 const CloseButton = ModalCloseButton as any;
 
 const TABS = [
     { id: "AutoVcKick", label: "AutoVcKick" },
     { id: "AutoJoinVc", label: "AutoJoinVc" },
-    { id: "userCommands", label: "userCommands" }
+    { id: "userCommands", label: "userCommands" },
+    { id: "PlayerRating", label: "PlayerRating" }
 ];
 
 function SidebarItem({ label, selected, onClick }: { label: string; selected: boolean; onClick: () => void; }) {
@@ -260,6 +277,7 @@ function ControlCenterModal(props: any) {
                         {activeTab === "AutoVcKick" && <AutoKickSection />}
                         {activeTab === "AutoJoinVc" && <AutoJoinSection />}
                         {activeTab === "userCommands" && <CommandsSection />}
+                        {activeTab === "PlayerRating" && <PlayerRatingSection />}
                     </div>
                 </ScrollerThin>
             </div>
@@ -286,7 +304,7 @@ const ControlCenterButton: ChatBarButtonFactory = ({ isMainChat }) => {
 
 export default definePlugin({
     name: "Prophecy Dashboard",
-    description: "A unified in-Discord control panel for AutoVcKick, AutoJoinVc and userCommands",
+    description: "A unified in-Discord control panel for AutoVcKick, AutoJoinVc, userCommands and PlayerRating",
     authors: [{ name: "thcProphet", id: 828010614349365288n }],
     chatBarButton: { icon: ControlCenterIcon, render: ControlCenterButton }
 });

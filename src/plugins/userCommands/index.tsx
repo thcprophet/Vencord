@@ -81,7 +81,7 @@ function resolveSentMessageId(sent: any, channelId: string, content: string): st
     if (direct) return direct;
 
     const me = UserStore.getCurrentUser()?.id;
-    const messages: any[] = MessageStore.getMessages(channelId)?.toArray?.() ?? [];
+    const messages = MessageStore.getMessages(channelId)?._array ?? [];
     for (let i = messages.length - 1; i >= 0; i--) {
         const m = messages[i];
         if (m.author?.id === me && m.state !== "SENDING" && m.state !== "SEND_FAILED" && m.content === content) return m.id;
