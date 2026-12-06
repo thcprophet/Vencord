@@ -11,7 +11,7 @@ import { RatingsPanel } from "./RatingsPanel";
 import { settings } from "./settings";
 import { ensureLoaded, getRating, subscribe } from "./store";
 import managedStyle from "./style.css?managed";
-import { clearVoiceList, getVoiceStyle, refreshVoiceList, roleColorVoiceUsersActive } from "./voice";
+import { clearVoiceList, getVoiceStyle, refreshVoiceList, roleColorVoiceUsersActive, startSharingWithRoleColors, stopSharingWithRoleColors } from "./voice";
 
 // Re-exported so Prophecy Dashboard can embed the same panels.
 export { RatingOptions, RatingsPanel, settings };
@@ -66,7 +66,8 @@ export default definePlugin({
                 match: /#{intl::GUEST_NAME_SUFFIX}.{0,50}?""\](?<=guildId:(\i),.+?user:(\i).+?)/,
                 replace: "$&,style:$self.getVoiceStyle($2.id),"
             },
-            // Two patches on this spot break each other, so step aside if RoleColorEverywhere owns it
+            // Two patches on this spot break each other, so when RoleColorEverywhere owns it the indicator
+            // is added to its style at runtime instead (see startSharingWithRoleColors)
             predicate: () => !roleColorVoiceUsersActive()
         },
         // Legacy user profile modal
@@ -131,11 +132,13 @@ export default definePlugin({
         // Rows already on screen only pick up ratings when Discord redraws them, so update them directly
         ensureLoaded().then(refreshVoiceList);
         stopWatchingRatings = subscribe(refreshVoiceList);
+        startSharingWithRoleColors();
         addGlobalContextMenuPatch(contextMenuPatch);
     },
     stop() {
         stopWatchingRatings?.();
         stopWatchingRatings = undefined;
+        stopSharingWithRoleColors();
         clearVoiceList();
         removeGlobalContextMenuPatch(contextMenuPatch);
     }

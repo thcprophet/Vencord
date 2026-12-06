@@ -11,7 +11,7 @@ const MODE_DESCRIPTIONS: Record<LookingFor, string> = {
 
 function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void; }) {
     return (
-        <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
+        <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer", color: "var(--text-normal)" }}>
             <span>{label}</span>
             <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={event => { event.preventDefault(); onChange(!checked); }} style={{
                 width: 40, height: 24, padding: 3, border: 0, borderRadius: 999,
@@ -33,7 +33,7 @@ export function RatingOptions() {
         <div style={cardStyle}>
             <div style={titleStyle}>Options</div>
 
-            <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 6, color: "var(--text-normal)" }}>
                 <span style={{ fontWeight: 600 }}>What are you looking for?</span>
                 <select style={fieldStyle} value={mode} onChange={event => { settings.store.lookingFor = event.currentTarget.value as any; }}>
                     {(Object.keys(LOOKING_FOR_LABELS) as LookingFor[]).map(m => <option key={m} value={m}>{LOOKING_FOR_LABELS[m]}</option>)}
@@ -41,7 +41,7 @@ export function RatingOptions() {
                 <span style={descriptionStyle}>{MODE_DESCRIPTIONS[mode]}</span>
             </label>
 
-            <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 6, color: "var(--text-normal)" }}>
                 <span style={{ fontWeight: 600 }}>Voice channel list</span>
                 <select style={fieldStyle} value={voiceListIndicator} onChange={event => { settings.store.voiceListIndicator = event.currentTarget.value as any; }}>
                     <option value="dot">Colored dot</option>
@@ -51,8 +51,8 @@ export function RatingOptions() {
                     <option value="off">Off</option>
                 </select>
                 <span style={descriptionStyle}>Green is 7 or above and red is 4 or below. Anyone with a negative trait ticked is always red, whatever the score. Players you haven't rated show nothing.</span>
-                {roleColorVoiceUsersActive() && <span style={{ ...descriptionStyle, color: "var(--status-warning, #f0b232)" }}>
-                    Role Color Everywhere's “voice users” option is on, so this is switched off to avoid breaking it. Turn that option off and restart to use this.
+                {roleColorVoiceUsersActive() && <span style={descriptionStyle}>
+                    Role Color Everywhere is coloring names in the voice list, so names keep their role color and the dot or score is added next to them. “Colored name” is shown as a dot.
                 </span>}
             </label>
 
