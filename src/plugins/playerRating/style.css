@@ -1,0 +1,25 @@
+/*
+ * Dot or score in front of a name in the voice channel list, set through inline custom properties.
+ * It goes before the name on purpose: after it, a long name's ellipsis would cut it off.
+ */
+[style*="--vc-pr-symbol"]::before {
+    content: var(--vc-pr-symbol);
+    margin-inline-end: 6px;
+    color: var(--vc-pr-color);
+    font-size: 0.85em;
+    font-weight: 700;
+}
+
+/* Profile modal: keep the extra tab on screen (same approach as MutualGroupDMs). */
+.vc-playerrating-modal-tab-bar {
+    gap: 0;
+}
+
+.vc-playerrating-modal-v2-tab-bar {
+    --space-xl: 16px;
+}
+
+.vc-playerrating-tab-scroller {
+    padding: 16px;
+    box-sizing: border-box;
+}

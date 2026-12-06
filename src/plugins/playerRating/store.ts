@@ -1,9 +1,10 @@
 import * as DataStore from "@api/DataStore";
 import { useEffect, useState } from "@webpack/common";
 
-import { SCALES } from "./categories";
+import { settings } from "./settings";
 
-const STORE_KEY = "PlayerRating_v1";
+/** Where ratings used to be stored, before they moved into the settings. Only read, to migrate. */
+const LEGACY_STORE_KEY = "PlayerRating_v1";
 const MAX_NOTE_LENGTH = 500;
 
 export interface PlayerRating {
@@ -33,7 +34,8 @@ const ratings = new Map<string, PlayerRating>();
 const listeners = new Set<() => void>();
 
 let loadPromise: Promise<void> | null = null;
-let saveQueue: Promise<unknown> = Promise.resolve();
+/** What the settings held the last time we read or wrote them, to notice outside changes. */
+let lastSerialized = "";
 
 function sanitize(raw: any): PlayerRating | null {
     if (!raw || typeof raw !== "object") return null;
@@ -68,16 +70,66 @@ function sanitize(raw: any): PlayerRating | null {
     };
 }
 
+function readSettingsRatings(): Record<string, unknown> {
+    const data = (settings.plain as any).ratingsData;
+    return data && typeof data === "object" ? data : {};
+}
+
+function loadFromSettings() {
+    const data = readSettingsRatings();
+    lastSerialized = JSON.stringify(data);
+
+    ratings.clear();
+    for (const raw of Object.values(data)) {
+        const rating = sanitize(raw);
+        if (rating) ratings.set(rating.userId, rating);
+    }
+}
+
+function writeToSettings() {
+    const snapshot = Object.fromEntries(ratings);
+    lastSerialized = JSON.stringify(snapshot);
+    settings.store.ratingsData = snapshot;
+}
+
+/**
+ * Picks up changes made outside this plugin while it was running, such as a cloud sync or an imported
+ * settings backup. Without this, the next save would overwrite them with older in-memory data.
+ */
+function syncFromSettings() {
+    if (JSON.stringify(readSettingsRatings()) === lastSerialized) return;
+    loadFromSettings();
+    emit();
+}
+
+/** One-time move of ratings saved by earlier versions (in a browser database) into the settings. */
+async function migrateLegacyRatings() {
+    const legacy = await DataStore.get<Record<string, unknown>>(LEGACY_STORE_KEY);
+
+    if (legacy && typeof legacy === "object") {
+        let changed = false;
+        for (const raw of Object.values(legacy)) {
+            const incoming = sanitize(raw);
+            if (!incoming) continue;
+            const current = ratings.get(incoming.userId);
+            if (current && current.updatedAt >= incoming.updatedAt) continue;
+            ratings.set(incoming.userId, incoming);
+            changed = true;
+        }
+        if (changed) writeToSettings();
+    }
+
+    // The old copy is left where it is, untouched, in case you ever need to go back.
+    settings.store.ratingsMigrated = true;
+}
+
 export function ensureLoaded() {
     loadPromise ??= (async () => {
         try {
-            const stored = await DataStore.get<Record<string, unknown>>(STORE_KEY);
-            if (!stored || typeof stored !== "object") return;
-            for (const raw of Object.values(stored)) {
-                const rating = sanitize(raw);
-                if (rating) ratings.set(rating.userId, rating);
-            }
+            loadFromSettings();
+            if (!(settings.plain as any).ratingsMigrated) await migrateLegacyRatings();
         } catch (err) {
+            // If the old database couldn't be read, the flag stays unset so the move is tried again next start
             console.error("[PlayerRating] Failed to load saved ratings:", err);
         }
         emit();
@@ -85,15 +137,18 @@ export function ensureLoaded() {
     return loadPromise;
 }
 
+/** Calls `listener` whenever ratings load or change. Returns an unsubscribe function. */
+export function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+}
+
 function emit() {
     for (const listener of listeners) listener();
 }
 
 function persist() {
-    const snapshot = Object.fromEntries(ratings);
-    saveQueue = saveQueue
-        .then(() => DataStore.set(STORE_KEY, snapshot))
-        .catch(err => console.error("[PlayerRating] Failed to save ratings:", err));
+    writeToSettings();
     emit();
 }
 
@@ -108,6 +163,7 @@ export function isEmptyRating(data: RatingData) {
 /** Saves a rating. A rating with nothing filled in removes the entry instead. */
 export async function saveRating(target: RatingTarget, data: RatingData): Promise<"saved" | "removed"> {
     await ensureLoaded();
+    syncFromSettings();
 
     if (isEmptyRating(data)) {
         ratings.delete(target.id);
@@ -133,14 +189,8 @@ export async function saveRating(target: RatingTarget, data: RatingData): Promis
 
 export async function deleteRating(userId: string) {
     await ensureLoaded();
+    syncFromSettings();
     if (ratings.delete(userId)) persist();
-}
-
-/** Average of the 1-10 categories that were rated, or null if none were. */
-export function overallScore(rating: PlayerRating): number | null {
-    const values = SCALES.map(c => rating.scores[c.key]).filter((v): v is number => typeof v === "number");
-    if (!values.length) return null;
-    return values.reduce((a, b) => a + b, 0) / values.length;
 }
 
 export function exportRatings() {
@@ -150,6 +200,7 @@ export function exportRatings() {
 /** Merges ratings from an export. Newer entries win. Returns how many were added or updated. */
 export async function importRatings(json: string): Promise<number> {
     await ensureLoaded();
+    syncFromSettings();
 
     let parsed: any;
     try {

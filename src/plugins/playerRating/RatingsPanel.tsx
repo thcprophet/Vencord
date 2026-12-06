@@ -3,8 +3,10 @@ import { showToast, UserStore, useState } from "@webpack/common";
 
 import { FLAGS, levelLabel, SCALES } from "./categories";
 import { openRatingModal } from "./RatingModal";
-import { deleteRating, exportRatings, importRatings, overallScore, PlayerRating, useRatings } from "./store";
-import { buttonStyle, cardStyle, DANGER, dangerButtonStyle, descriptionStyle, fieldStyle, POSITIVE, scoreColor, secondaryButtonStyle, titleStyle } from "./styles";
+import { displayColor, LOOKING_FOR_LABELS, LookingFor, weightedScore } from "./scoring";
+import { settings } from "./settings";
+import { deleteRating, exportRatings, importRatings, PlayerRating, useRatings } from "./store";
+import { buttonStyle, cardStyle, DANGER, dangerButtonStyle, descriptionStyle, fieldStyle, POSITIVE, secondaryButtonStyle, titleStyle } from "./styles";
 
 type SortKey = "recent" | "name" | "high" | "low";
 
@@ -23,10 +25,10 @@ function Chip({ text, color, title }: { text: string; color?: string; title?: st
     }}>{text}</span>;
 }
 
-function RatingRow({ rating }: { rating: PlayerRating; }) {
+function RatingRow({ rating, mode }: { rating: PlayerRating; mode: LookingFor; }) {
     const [confirming, setConfirming] = useState(false);
     const { name, avatarUrl } = resolveDisplay(rating);
-    const overall = overallScore(rating);
+    const overall = weightedScore(rating.scores, mode);
     const rated = SCALES.filter(c => rating.scores[c.key] !== undefined);
     const flagged = FLAGS.filter(c => rating.flags[c.key]);
 
@@ -39,7 +41,7 @@ function RatingRow({ rating }: { rating: PlayerRating; }) {
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 }}>
                     <span style={{ fontWeight: 600, color: "var(--header-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
-                    {overall !== null && <span style={{ fontWeight: 700, color: scoreColor(overall) }}>{overall.toFixed(1)}</span>}
+                    {overall !== null && <span style={{ fontWeight: 700, color: displayColor(overall, rating.flags) }}>{overall.toFixed(1)}</span>}
                 </div>
 
                 {(rated.length > 0 || flagged.length > 0) && <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -103,6 +105,7 @@ function DataTools() {
 /** Used both in the plugin's own settings page and as a tab in Prophecy Dashboard. */
 export function RatingsPanel() {
     const ratings = useRatings();
+    const mode = settings.use(["lookingFor"]).lookingFor as LookingFor;
     const [query, setQuery] = useState("");
     const [sort, setSort] = useState<SortKey>("recent");
 
@@ -112,8 +115,8 @@ export function RatingsPanel() {
         .sort((a, b) => {
             if (sort === "name") return resolveDisplay(a).name.localeCompare(resolveDisplay(b).name);
             if (sort === "recent") return b.updatedAt - a.updatedAt;
-            const sa = overallScore(a);
-            const sb = overallScore(b);
+            const sa = weightedScore(a.scores, mode);
+            const sb = weightedScore(b.scores, mode);
             // Players with no 1-10 rating always go last.
             if (sa === null || sb === null) return sa === sb ? 0 : sa === null ? 1 : -1;
             return sort === "high" ? sb - sa : sa - sb;
@@ -124,7 +127,7 @@ export function RatingsPanel() {
             <div style={cardStyle}>
                 <div style={titleStyle}>Rated players ({ratings.length})</div>
                 <div style={descriptionStyle}>
-                    Right-click any user and choose “Rate player” to add or edit a rating.
+                    Right-click any user and choose “Rate player”, or use the Player Rating tab on their profile. Scores are weighted for: {LOOKING_FOR_LABELS[mode]}.
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
                     <input
@@ -142,7 +145,7 @@ export function RatingsPanel() {
                 </div>
             </div>
 
-            {visible.map(rating => <RatingRow key={rating.userId} rating={rating} />)}
+            {visible.map(rating => <RatingRow key={rating.userId} rating={rating} mode={mode} />)}
 
             {!visible.length && <div style={descriptionStyle}>
                 {ratings.length ? "No players match your search." : "No players rated yet."}

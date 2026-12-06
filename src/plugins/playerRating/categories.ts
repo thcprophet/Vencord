@@ -27,6 +27,10 @@ export const CATEGORIES: RatingCategory[] = [
         levels: ["New born", "Walks into everything", "Often out of position", "Slow to react", "Average", "Reads the game", "Smart rotations", "Always one step ahead", "Plays like a coach", "Faceit LVL 10"]
     },
     {
+        key: "nadeLineups", label: "Nade line ups", kind: "scale", description: "Knowledge and execution of grenade and utility line ups",
+        levels: ["What's a nade?", "Throws at random", "Only the basics", "Hit and miss", "Average", "Knows the staples", "Reliable line ups", "Full utility book", "Pixel perfect", "Utility god"]
+    },
+    {
         key: "comms", label: "Comms", kind: "scale", description: "How useful and clear their communication is",
         levels: ["Mutism", "Barely speaks", "Vague callouts", "Hit and miss", "Average", "Clear and useful", "Solid callouts", "Sharp and concise", "In-game leader", "Pro callouts"]
     },
@@ -40,7 +44,6 @@ export const CATEGORIES: RatingCategory[] = [
     { key: "teamLeader", label: "Team Leader", kind: "flag", tone: "positive", description: "Keeps the team organised and focused" },
 
     { key: "annoying", label: "Annoying", kind: "flag", tone: "negative", description: "Gets on your nerves" },
-    { key: "talksTooMuch", label: "Talks too much", kind: "flag", tone: "negative", description: "Never stops talking" },
     { key: "trolling", label: "Trolling", kind: "flag", tone: "negative", description: "Deliberately ruins games" },
     { key: "slow", label: "Slow", kind: "flag", tone: "negative", description: "Takes forever to get going or make decisions" },
     { key: "afkALot", label: "AFK a lot", kind: "flag", tone: "negative", description: "Often away from the keyboard mid-game" },
